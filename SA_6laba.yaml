@@ -274,12 +274,10 @@ components:
       description: Сведения о студенте; для анонимной анкеты поля могут быть null.
       properties:
         id:
-          type: integer
-          nullable: true
+          type: [string, "null"]
           example: 104
         full_name:
-          type: string
-          nullable: true
+          type: [string, "null"]
           example: Иванов Иван Иванович
     ResponseData:
       type: object
@@ -333,8 +331,7 @@ components:
           minimum: 1
           maximum: 5
         comment:
-          type: string
-          nullable: true
+          type: [string, "null"]
           maxLength: 2000
         consent_pd:
           type: boolean
@@ -379,8 +376,7 @@ components:
           minimum: 1
           maximum: 5
         comment:
-          type: string
-          nullable: true
+          type: [string, "null"]
           maxLength: 2000
         updated_at:
           type: string
