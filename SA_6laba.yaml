@@ -1,0 +1,441 @@
+asyncapi: 3.1.0
+info:
+  title: Student Feedback Events API
+  version: 1.0.0
+  description: >
+    Спецификация асинхронного взаимодействия системы сбора обратной связи от
+    студентов ИТ-факультета с BI-системой посредством Apache Kafka. Описывает
+    события создания и изменения анкет, а также обработку сообщений, которые не
+    удалось обработать.
+servers:
+  kafkaServer:
+    host: 'localhost:9092'
+    protocol: kafka
+    description: Проектируемый Kafka-брокер
+channels:
+  responseLifecycle:
+    address: student.feedback.response.lifecycle.v1
+    description: Основной топик событий жизненного цикла анкеты.
+    messages:
+      responseCreated:
+        $ref: '#/components/messages/ResponseCreated'
+      responseUpdated:
+        $ref: '#/components/messages/ResponseUpdated'
+  responseLifecycleDlq:
+    address: student.feedback.response.lifecycle.v1-dlq
+    description: >
+      Топик для сообщений, обработка которых завершилась ошибкой после
+      исчерпания повторных попыток.
+    messages:
+      responseFailed:
+        $ref: '#/components/messages/ResponseFailed'
+operations:
+  publishResponseCreated:
+    action: send
+    channel:
+      $ref: '#/channels/responseLifecycle'
+    messages:
+      - $ref: '#/channels/responseLifecycle/messages/responseCreated'
+    summary: Публикация события создания анкеты
+    description: |
+      REST API публикует событие после создания новой анкеты обратной связи.
+  publishResponseUpdated:
+    action: send
+    channel:
+      $ref: '#/channels/responseLifecycle'
+    messages:
+      - $ref: '#/channels/responseLifecycle/messages/responseUpdated'
+    summary: Публикация события изменения анкеты
+    description: |
+      REST API публикует событие после изменения существующей анкеты.
+  consumeResponseEvents:
+    action: receive
+    channel:
+      $ref: '#/channels/responseLifecycle'
+    messages:
+      - $ref: '#/channels/responseLifecycle/messages/responseCreated'
+      - $ref: '#/channels/responseLifecycle/messages/responseUpdated'
+    summary: Получение событий BI-системой
+    description: >
+      BI-система получает события создания и изменения анкет, обновляет
+      аналитические данные и использует их для подготовки ежедневного отчёта
+      руководству факультета.
+  publishFailedResponse:
+    action: send
+    channel:
+      $ref: '#/channels/responseLifecycleDlq'
+    messages:
+      - $ref: '#/channels/responseLifecycleDlq/messages/responseFailed'
+    summary: Перенос необработанного сообщения в DLQ
+    description: >
+      После исчерпания повторных попыток сообщение помещается в отдельный топик
+      для последующего анализа и повторной обработки.
+  consumeFailedResponse:
+    action: receive
+    channel:
+      $ref: '#/channels/responseLifecycleDlq'
+    messages:
+      - $ref: '#/channels/responseLifecycleDlq/messages/responseFailed'
+    summary: Получение сообщений из DLQ
+    description: >
+      Ответственный за сопровождение системы анализирует сообщения с ошибками и
+      организует их повторную обработку после устранения причины сбоя.
+components:
+  messages:
+    ResponseCreated:
+      name: ResponseCreated
+      title: Создание анкеты
+      summary: Событие создания новой анкеты обратной связи
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/EventHeaders'
+      payload:
+        $ref: '#/components/schemas/ResponseCreatedPayload'
+      examples:
+        - name: responseCreatedExample
+          summary: Создание анкеты с указанием студента
+          headers:
+            traceId: trace-001
+            source: feedback-api
+            contentType: application/json
+            eventType: student.feedback.response.created
+            eventVersion: '1'
+          payload:
+            eventId: '550e8400-e29b-41d4-a716-446655440000:1'
+            eventType: student.feedback.response.created
+            occurredAt: '2026-11-24T12:00:00Z'
+            version: 1
+            revision: 1
+            data:
+              id: 550e8400-e29b-41d4-a716-446655440000
+              direction:
+                id: 1
+                code: 09.03.01
+                name: Информатика и вычислительная техника
+              education_form:
+                id: 1
+                code: full_time
+                name: Очная
+              student:
+                id: 104
+                full_name: Иванов Иван Иванович
+              nps_score: 9
+              content_score: 5
+              teaching_score: 4
+              practical_score: 5
+              materials_score: 4
+              feedback_score: 4
+              comment: Необходимо увеличить количество практических занятий.
+              consent_pd: true
+              created_at: '2026-11-24T12:00:00Z'
+              updated_at: '2026-11-24T12:00:00Z'
+    ResponseUpdated:
+      name: ResponseUpdated
+      title: Изменение анкеты
+      summary: Событие изменения существующей анкеты
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/EventHeaders'
+      payload:
+        $ref: '#/components/schemas/ResponseUpdatedPayload'
+      examples:
+        - name: responseUpdatedExample
+          summary: Изменение оценок в анкете
+          headers:
+            traceId: trace-002
+            source: feedback-api
+            contentType: application/json
+            eventType: student.feedback.response.updated
+            eventVersion: '1'
+          payload:
+            eventId: '550e8400-e29b-41d4-a716-446655440000:2'
+            eventType: student.feedback.response.updated
+            occurredAt: '2026-11-25T10:30:00Z'
+            version: 1
+            revision: 2
+            data:
+              id: 550e8400-e29b-41d4-a716-446655440000
+              nps_score: 10
+              content_score: 5
+              teaching_score: 5
+              practical_score: 5
+              materials_score: 4
+              feedback_score: 5
+              updated_at: '2026-11-25T10:30:00Z'
+    ResponseFailed:
+      name: ResponseFailed
+      title: Необработанное событие
+      summary: 'Сообщение, перенесённое в DLQ после неудачных попыток обработки'
+      contentType: application/json
+      headers:
+        $ref: '#/components/schemas/EventHeaders'
+      payload:
+        $ref: '#/components/schemas/DeadLetterPayload'
+  schemas:
+    EventHeaders:
+      type: object
+      description: Заголовки Kafka-сообщения.
+      required:
+        - traceId
+        - source
+        - contentType
+        - eventType
+        - eventVersion
+      properties:
+        traceId:
+          type: string
+          description: Идентификатор цепочки обработки события.
+          example: trace-001
+        source:
+          type: string
+          description: Система-источник события.
+          example: feedback-api
+        contentType:
+          type: string
+          enum:
+            - application/json
+          description: Формат содержимого сообщения.
+        eventType:
+          type: string
+          enum:
+            - student.feedback.response.created
+            - student.feedback.response.updated
+          description: Тип бизнес-события.
+        eventVersion:
+          type: string
+          description: Версия контракта события.
+          example: '1'
+    EventBase:
+      type: object
+      required:
+        - eventId
+        - eventType
+        - occurredAt
+        - version
+        - revision
+        - data
+      properties:
+        eventId:
+          type: string
+          description: Уникальный идентификатор события.
+          example: '550e8400-e29b-41d4-a716-446655440000:1'
+        eventType:
+          type: string
+          description: Тип бизнес-события.
+        occurredAt:
+          type: string
+          format: date-time
+          description: Дата и время возникновения события.
+        version:
+          type: integer
+          description: Версия структуры сообщения.
+          example: 1
+        revision:
+          type: integer
+          minimum: 1
+          description: Порядковый номер изменения анкеты.
+        data:
+          type: object
+          description: Данные анкеты или изменённые поля.
+    Direction:
+      type: object
+      required:
+        - id
+        - code
+        - name
+      properties:
+        id:
+          type: integer
+          example: 1
+        code:
+          type: string
+          example: 09.03.01
+        name:
+          type: string
+          example: Информатика и вычислительная техника
+    EducationForm:
+      type: object
+      required:
+        - id
+        - code
+        - name
+      properties:
+        id:
+          type: integer
+          example: 1
+        code:
+          type: string
+          example: full_time
+        name:
+          type: string
+          example: Очная
+    StudentReference:
+      type: object
+      description: Сведения о студенте; для анонимной анкеты поля могут быть null.
+      properties:
+        id:
+          type: integer
+          nullable: true
+          example: 104
+        full_name:
+          type: string
+          nullable: true
+          example: Иванов Иван Иванович
+    ResponseData:
+      type: object
+      required:
+        - id
+        - direction
+        - education_form
+        - student
+        - nps_score
+        - content_score
+        - teaching_score
+        - practical_score
+        - materials_score
+        - feedback_score
+        - consent_pd
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Уникальный идентификатор анкеты.
+        direction:
+          $ref: '#/components/schemas/Direction'
+        education_form:
+          $ref: '#/components/schemas/EducationForm'
+        student:
+          $ref: '#/components/schemas/StudentReference'
+        nps_score:
+          type: integer
+          minimum: 0
+          maximum: 10
+        content_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        teaching_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        practical_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        materials_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        feedback_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+          maxLength: 2000
+        consent_pd:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ResponseUpdateData:
+      type: object
+      description: Изменённые поля анкеты.
+      required:
+        - id
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        nps_score:
+          type: integer
+          minimum: 0
+          maximum: 10
+        content_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        teaching_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        practical_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        materials_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        feedback_score:
+          type: integer
+          minimum: 1
+          maximum: 5
+        comment:
+          type: string
+          nullable: true
+          maxLength: 2000
+        updated_at:
+          type: string
+          format: date-time
+    ResponseCreatedPayload:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - type: object
+          properties:
+            eventType:
+              type: string
+              const: student.feedback.response.created
+            data:
+              $ref: '#/components/schemas/ResponseData'
+    ResponseUpdatedPayload:
+      allOf:
+        - $ref: '#/components/schemas/EventBase'
+        - type: object
+          properties:
+            eventType:
+              type: string
+              const: student.feedback.response.updated
+            data:
+              $ref: '#/components/schemas/ResponseUpdateData'
+    DeadLetterPayload:
+      type: object
+      required:
+        - originalMessage
+        - error
+        - failedAt
+        - attempts
+      properties:
+        originalMessage:
+          description: 'Исходное сообщение, которое не удалось обработать.'
+          oneOf:
+            - $ref: '#/components/schemas/ResponseCreatedPayload'
+            - $ref: '#/components/schemas/ResponseUpdatedPayload'
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              example: PROCESSING_ERROR
+            message:
+              type: string
+              example: Не удалось обновить аналитическую запись.
+        failedAt:
+          type: string
+          format: date-time
+          description: Время переноса сообщения в DLQ.
+        attempts:
+          type: integer
+          minimum: 1
+          description: Количество выполненных попыток обработки.
+          example: 3
